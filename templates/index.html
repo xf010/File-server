@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文件服务器</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <!-- 引入 SparkMD5 用于计算文件哈希 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/spark-md5/3.0.2/spark-md5.min.js"></script>
+</head>
+
+<body>
+    <div class="container">
+        <h1>文件上传下载服务器</h1>
+
+        <!-- 显示客户端IP -->
+        <div class="ip-info">
+            <p>你的IPv4地址: <strong>{{ client_ip }}</strong></p>
+            <a href="{{ url_for('show_ip') }}">查看详细IP信息</a>
+        </div>
+
+        <!-- 显示Flash消息 -->
+        {% with messages = get_flashed_messages() %}
+        {% if messages %}
+        <div class="flash-messages">
+            {% for message in messages %}
+            <div class="flash-message">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+
+        <!-- 文件上传表单 -->
+        <div class="upload-section">
+            <h2>上传文件</h2>
+            <div class="upload-controls">
+                <input type="file" id="fileInput" style="display: none;">
+                <button id="chooseFileBtn" class="btn choose-btn">选择文件</button>
+                <span id="fileName" class="file-name">未选择文件</span>
+                <button id="uploadBtn" class="btn upload-btn" disabled>开始上传</button>
+                <button id="cancelBtn" class="btn cancel-btn" style="display: none;">取消上传</button>
+            </div>
+
+            <!-- 上传进度条 -->
+            <div id="uploadProgress" class="upload-progress" style="display: none;">
+                <div class="progress-info">
+                    <span id="progressText">准备上传...</span>
+                    <span id="progressPercent">0%</span>
+                </div>
+                <div class="progress-bar-container">
+                    <div id="progressBar" class="progress-bar"></div>
+                </div>
+                <div id="uploadDetails" class="upload-details"></div>
+            </div>
+
+            <!-- 上传状态 -->
+            <div id="uploadStatus" class="upload-status"></div>
+
+            <p class="file-types">支持的文件类型: 所有类型 (分块上传支持大文件)</p>
+        </div>
+
+        <!-- 文件列表 -->
+        <div class="file-list">
+            <h2>文件列表</h2>
+            {% if files %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>文件名</th>
+                        <th>大小</th>
+                        <th>上传时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for file in files %}
+                    <tr>
+                        <td>{{ file.name }}</td>
+                        <td>{{ file.size }}</td>
+                        <td>{{ file.upload_time }}</td>
+                        <td class="actions">
+                            <a href="{{ url_for('download_file', filename=file.name) }}" class="btn download">下载</a>
+                            <a href="{{ url_for('delete_file', filename=file.name) }}" class="btn delete"
+                                onclick="return confirm('确定要删除这个文件吗？')">删除</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p>还没有文件上传</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- 分块上传JavaScript -->
+    <script>
+        // 全局变量
+        let currentUploadId = null;
+        let selectedFile = null;
+        let totalChunks = 0;
+        let uploadedChunks = 0;
+        let isUploading = false;
+        let shouldCancel = false;
+
+        // DOM元素
+        const fileInput = document.getElementById('fileInput');
+        const chooseFileBtn = document.getElementById('chooseFileBtn');
+        const fileNameSpan = document.getElementById('fileName');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+        const uploadProgress = document.getElementById('uploadProgress');
+        const progressText = document.getElementById('progressText');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressBar = document.getElementById('progressBar');
+        const uploadDetails = document.getElementById('uploadDetails');
+        const uploadStatus = document.getElementById('uploadStatus');
+
+        // 选择文件按钮点击事件
+        chooseFileBtn.addEventListener('click', () => {
+            fileInput.click();
+        });
+
+        // 文件选择事件
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                selectedFile = e.target.files[0];
+                fileNameSpan.textContent = selectedFile.name;
+                fileNameSpan.className = 'file-name selected';
+                uploadBtn.disabled = false;
+                uploadBtn.className = 'btn upload-btn active';
+
+                // 显示文件大小信息
+                const fileSizeMB = (selectedFile.size / (1024 * 1024)).toFixed(2);
+                uploadStatus.innerHTML = `
+                    <div class="status-info">
+                        <p>已选择文件: <strong>${selectedFile.name}</strong></p>
+                        <p>文件大小: ${fileSizeMB} MB</p>
+                    </div>
+                `;
+            }
+        });
+
+        // 上传按钮点击事件
+        uploadBtn.addEventListener('click', async () => {
+            if (!selectedFile) {
+                alert('请先选择文件');
+                return;
+            }
+
+            if (isUploading) {
+                return;
+            }
+
+            await startUpload();
+        });
+
+        // 取消按钮点击事件
+        cancelBtn.addEventListener('click', () => {
+            cancelUpload();
+        });
+
+        // 开始上传
+        async function startUpload() {
+            try {
+                isUploading = true;
+                shouldCancel = false;
+
+                // 显示进度条
+                uploadProgress.style.display = 'block';
+                cancelBtn.style.display = 'inline-block';
+                uploadBtn.disabled = true;
+                uploadBtn.className = 'btn upload-btn';
+
+                // 显示初始化状态
+                updateProgress(0, 100, '正在初始化上传...');
+
+                // 计算文件哈希（可选）
+                const fileHash = await calculateFileHash(selectedFile);
+
+                // 计算分块数量
+                const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB 每块
+                totalChunks = Math.ceil(selectedFile.size / CHUNK_SIZE);
+
+                // 初始化上传
+                const initResponse = await fetch('/api/upload/init', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        filename: selectedFile.name,
+                        total_size: selectedFile.size,
+                        total_chunks: totalChunks,
+                        file_hash: fileHash
+                    })
+                });
+
+                const initData = await initResponse.json();
+
+                if (!initData.success) {
+                    throw new Error('初始化失败: ' + initData.message);
+                }
+
+                currentUploadId = initData.upload_id;
+
+                // 显示分块信息
+                uploadDetails.innerHTML = `
+                    总共 ${totalChunks} 个分块，每个分块 ${(CHUNK_SIZE / (1024 * 1024)).toFixed(1)}MB
+                `;
+
+                // 上传所有分块
+                for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+                    // 检查是否取消
+                    if (shouldCancel) {
+                        updateProgress(uploadedChunks, totalChunks, '上传已取消');
+                        break;
+                    }
+
+                    const start = chunkIndex * CHUNK_SIZE;
+                    const end = Math.min(selectedFile.size, start + CHUNK_SIZE);
+                    const chunk = selectedFile.slice(start, end);
+
+                    const formData = new FormData();
+                    formData.append('upload_id', currentUploadId);
+                    formData.append('chunk_index', chunkIndex);
+                    formData.append('total_chunks', totalChunks);
+                    formData.append('chunk', chunk, `chunk_${chunkIndex}`);
+
+                    // 更新进度
+                    updateProgress(
+                        chunkIndex,
+                        totalChunks,
+                        `正在上传分块 ${chunkIndex + 1}/${totalChunks}`
+                    );
+
+                    try {
+                        const response = await fetch('/api/upload/chunk', {
+                            method: 'POST',
+                            body: formData
+                        });
+
+                        const data = await response.json();
+
+                        if (!data.success) {
+                            throw new Error('分块上传失败: ' + data.message);
+                        }
+
+                        uploadedChunks = chunkIndex + 1;
+
+                        // 如果是最后一个块，合并文件
+                        if (data.complete) {
+                            updateProgress(1, 1, '正在合并文件...');
+                            await mergeChunks();
+                        }
+
+                    } catch (error) {
+                        throw new Error(`上传分块 ${chunkIndex + 1} 时出错: ${error.message}`);
+                    }
+                }
+
+                if (shouldCancel) {
+                    // 清理取消的上传
+                    await cleanupUpload();
+                }
+
+            } catch (error) {
+                console.error('上传错误:', error);
+                uploadStatus.innerHTML = `
+                    <div class="status-error">
+                        <p>上传失败: ${error.message}</p>
+                    </div>
+                `;
+                resetUploadControls();
+            }
+        }
+
+        // 合并分块
+        async function mergeChunks() {
+            try {
+                const response = await fetch('/api/upload/merge', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        upload_id: currentUploadId
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    updateProgress(1, 1, '上传完成！');
+
+                    uploadStatus.innerHTML = `
+                        <div class="status-success">
+                            <p>文件上传成功！</p>
+                            <p>文件名: ${data.filename}</p>
+                            <p>大小: ${(data.size / (1024 * 1024)).toFixed(2)} MB</p>
+                            <p><a href="${data.filepath}" class="btn download">立即下载</a></p>
+                        </div>
+                    `;
+
+                    // 3秒后刷新页面
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 3000);
+
+                } else {
+                    throw new Error('合并失败: ' + data.message);
+                }
+
+            } catch (error) {
+                throw new Error('文件合并失败: ' + error.message);
+            }
+        }
+
+        // 取消上传
+        async function cancelUpload() {
+            shouldCancel = true;
+
+            if (currentUploadId) {
+                try {
+                    await fetch('/api/upload/cancel', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            upload_id: currentUploadId
+                        })
+                    });
+
+                    uploadStatus.innerHTML = `
+                        <div class="status-cancel">
+                            <p>上传已取消</p>
+                        </div>
+                    `;
+
+                } catch (error) {
+                    console.error('取消上传失败:', error);
+                }
+            }
+
+            resetUploadControls();
+        }
+
+        // 清理上传
+        async function cleanupUpload() {
+            // 可以在这里添加清理逻辑
+            console.log('清理上传资源');
+        }
+
+        // 计算文件哈希
+        async function calculateFileHash(file) {
+            return new Promise((resolve) => {
+                const chunkSize = 2 * 1024 * 1024; // 2MB chunks
+                const chunks = Math.ceil(file.size / chunkSize);
+                const spark = new SparkMD5.ArrayBuffer();
+                const fileReader = new FileReader();
+                let currentChunk = 0;
+
+                fileReader.onload = function (e) {
+                    spark.append(e.target.result);
+                    currentChunk++;
+
+                    if (currentChunk < chunks) {
+                        loadNext();
+                    } else {
+                        resolve(spark.end());
+                    }
+                };
+
+                fileReader.onerror = function () {
+                    resolve(''); // 如果计算失败，返回空字符串
+                };
+
+                function loadNext() {
+                    const start = currentChunk * chunkSize;
+                    const end = start + chunkSize >= file.size ? file.size : start + chunkSize;
+                    fileReader.readAsArrayBuffer(file.slice(start, end));
+                }
+
+                loadNext();
+            });
+        }
+
+        // 更新进度条
+        function updateProgress(current, total, message = '') {
+            const percent = total > 0 ? Math.round((current / total) * 100) : 0;
+
+            progressBar.style.width = `${percent}%`;
+            progressPercent.textContent = `${percent}%`;
+
+            if (message) {
+                progressText.textContent = message;
+            }
+        }
+
+        // 重置上传控件
+        function resetUploadControls() {
+            isUploading = false;
+            uploadProgress.style.display = 'none';
+            cancelBtn.style.display = 'none';
+            uploadBtn.disabled = false;
+            uploadBtn.className = 'btn upload-btn active';
+            currentUploadId = null;
+        }
+    </script>
+
+    <style>
+        /* 新增样式 */
+        .upload-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+
+        .file-name {
+            flex: 1;
+            padding: 8px 12px;
+            background: #f8f9fa;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            min-height: 40px;
+            display: flex;
+            align-items: center;
+        }
+
+        .file-name.selected {
+            background: #e8f4fd;
+            border-color: #3498db;
+            color: #2c3e50;
+        }
+
+        .btn {
+            padding: 8px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.3s;
+        }
+
+        .choose-btn {
+            background: #95a5a6;
+            color: white;
+        }
+
+        .choose-btn:hover {
+            background: #7f8c8d;
+        }
+
+        .upload-btn {
+            background: #bdc3c7;
+            color: #7f8c8d;
+        }
+
+        .upload-btn.active {
+            background: #3498db;
+            color: white;
+        }
+
+        .upload-btn.active:hover {
+            background: #2980b9;
+        }
+
+        .upload-btn:disabled {
+            background: #ecf0f1;
+            color: #bdc3c7;
+            cursor: not-allowed;
+        }
+
+        .cancel-btn {
+            background: #e74c3c;
+            color: white;
+        }
+
+        .cancel-btn:hover {
+            background: #c0392b;
+        }
+
+        .upload-progress {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+
+        .progress-info {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 0.95em;
+        }
+
+        .progress-bar-container {
+            width: 100%;
+            height: 20px;
+            background: #ecf0f1;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-bottom: 10px;
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, #3498db, #2ecc71);
+            border-radius: 10px;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        .upload-details {
+            font-size: 0.85em;
+            color: #666;
+            margin-top: 5px;
+        }
+
+        .upload-status {
+            margin-top: 15px;
+            padding: 15px;
+            border-radius: 5px;
+            background: #f8f9fa;
+            border: 1px solid #ddd;
+        }
+
+        .status-info {
+            color: #3498db;
+        }
+
+        .status-success {
+            color: #27ae60;
+        }
+
+        .status-error {
+            color: #e74c3c;
+        }
+
+        .status-cancel {
+            color: #f39c12;
+        }
+
+        .status-success p,
+        .status-error p,
+        .status-cancel p {
+            margin-bottom: 5px;
+        }
+
+        @media (max-width: 768px) {
+            .upload-controls {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .file-name {
+                order: 2;
+            }
+
+            .btn {
+                width: 100%;
+                margin-bottom: 10px;
+            }
+
+            .choose-btn {
+                order: 1;
+            }
+
+            .upload-btn {
+                order: 3;
+            }
+
+            .cancel-btn {
+                order: 4;
+            }
+        }
+    </style>
+</body>
+
+</html>

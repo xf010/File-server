@@ -1,0 +1,353 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    line-height: 1.6;
+    color: #333;
+    background-color: #f5f5f5;
+    padding: 20px;
+}
+
+.container {
+    max-width: 1200px;
+    margin: 0 auto;
+    background: white;
+    padding: 30px;
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+
+h1 {
+    color: #2c3e50;
+    text-align: center;
+    margin-bottom: 30px;
+    border-bottom: 2px solid #3498db;
+    padding-bottom: 10px;
+}
+
+h2 {
+    color: #34495e;
+    margin: 20px 0 15px 0;
+}
+
+.ip-info {
+    background: #e8f4fd;
+    padding: 15px;
+    border-radius: 5px;
+    margin-bottom: 20px;
+    border-left: 4px solid #3498db;
+}
+
+.ip-info a {
+    color: #2980b9;
+    text-decoration: none;
+}
+
+.ip-info a:hover {
+    text-decoration: underline;
+}
+
+.flash-messages {
+    margin-bottom: 20px;
+}
+
+.flash-message {
+    padding: 10px 15px;
+    background: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+    border-radius: 5px;
+    margin-bottom: 10px;
+}
+
+.upload-section {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 5px;
+    margin-bottom: 30px;
+}
+
+.upload-section form {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.upload-section input[type="file"] {
+    flex: 1;
+    padding: 8px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+}
+
+.upload-section button {
+    padding: 8px 20px;
+    background: #3498db;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.3s;
+}
+
+.upload-section button:hover {
+    background: #2980b9;
+}
+
+.file-types {
+    font-size: 0.9em;
+    color: #666;
+}
+
+.file-list table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+}
+
+.file-list th,
+.file-list td {
+    padding: 12px 15px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+.file-list th {
+    background: #34495e;
+    color: white;
+    font-weight: 600;
+}
+
+.file-list tr:hover {
+    background: #f8f9fa;
+}
+
+.actions {
+    display: flex;
+    gap: 10px;
+}
+
+.btn {
+    padding: 6px 12px;
+    text-decoration: none;
+    border-radius: 4px;
+    font-size: 0.9em;
+    transition: all 0.3s;
+}
+
+.download {
+    background: #27ae60;
+    color: white;
+}
+
+.download:hover {
+    background: #219653;
+}
+
+.delete {
+    background: #e74c3c;
+    color: white;
+}
+
+.delete:hover {
+    background: #c0392b;
+}
+
+@media (max-width: 768px) {
+    .container {
+        padding: 15px;
+    }
+
+    .upload-section form {
+        flex-direction: column;
+    }
+
+    .upload-section input[type="file"] {
+        width: 100%;
+    }
+
+    .file-list table {
+        font-size: 0.9em;
+    }
+
+    .actions {
+        flex-direction: column;
+    }
+}
+
+/* 在现有 style.css 末尾添加以下内容 */
+
+/* 分块上传相关样式 */
+.upload-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 15px;
+    flex-wrap: wrap;
+}
+
+.file-name {
+    flex: 1;
+    padding: 8px 12px;
+    background: #f8f9fa;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+}
+
+.file-name.selected {
+    background: #e8f4fd;
+    border-color: #3498db;
+    color: #2c3e50;
+}
+
+.btn {
+    padding: 8px 20px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: 500;
+    transition: all 0.3s;
+}
+
+.choose-btn {
+    background: #95a5a6;
+    color: white;
+}
+
+.choose-btn:hover {
+    background: #7f8c8d;
+}
+
+.upload-btn {
+    background: #bdc3c7;
+    color: #7f8c8d;
+}
+
+.upload-btn.active {
+    background: #3498db;
+    color: white;
+}
+
+.upload-btn.active:hover {
+    background: #2980b9;
+}
+
+.upload-btn:disabled {
+    background: #ecf0f1;
+    color: #bdc3c7;
+    cursor: not-allowed;
+}
+
+.cancel-btn {
+    background: #e74c3c;
+    color: white;
+}
+
+.cancel-btn:hover {
+    background: #c0392b;
+}
+
+.upload-progress {
+    margin-top: 20px;
+    padding: 15px;
+    background: #f8f9fa;
+    border-radius: 5px;
+    border: 1px solid #ddd;
+}
+
+.progress-info {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-size: 0.95em;
+}
+
+.progress-bar-container {
+    width: 100%;
+    height: 20px;
+    background: #ecf0f1;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-bottom: 10px;
+}
+
+.progress-bar {
+    height: 100%;
+    background: linear-gradient(90deg, #3498db, #2ecc71);
+    border-radius: 10px;
+    width: 0%;
+    transition: width 0.3s ease;
+}
+
+.upload-details {
+    font-size: 0.85em;
+    color: #666;
+    margin-top: 5px;
+}
+
+.upload-status {
+    margin-top: 15px;
+    padding: 15px;
+    border-radius: 5px;
+    background: #f8f9fa;
+    border: 1px solid #ddd;
+}
+
+.status-info {
+    color: #3498db;
+}
+
+.status-success {
+    color: #27ae60;
+}
+
+.status-error {
+    color: #e74c3c;
+}
+
+.status-cancel {
+    color: #f39c12;
+}
+
+.status-success p,
+.status-error p,
+.status-cancel p {
+    margin-bottom: 5px;
+}
+
+/* 响应式设计 */
+@media (max-width: 768px) {
+    .upload-controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .file-name {
+        order: 2;
+    }
+
+    .btn {
+        width: 100%;
+        margin-bottom: 10px;
+    }
+
+    .choose-btn {
+        order: 1;
+    }
+
+    .upload-btn {
+        order: 3;
+    }
+
+    .cancel-btn {
+        order: 4;
+    }
+}
